@@ -2,6 +2,12 @@
 
 One click: install the Tassta PTT APK on an i.safe IS440.1 over USB and log it in.
 
+> **Tested only with:**
+> - Phone: **i.safe MOBILE IS440.1**
+> - App: **Tassta PTT 5.6.90.2** (`com.tassta.flex`)
+>
+> Other phones or Tassta versions may not work. The login and settings features rely on how this Tassta version works inside, and a newer version could change that.
+
 ## One-time setup (laptop)
 1. Install Python 3 from python.org (tick **Add python.exe to PATH**).
 2. Double-click **Start Tassta Installer.bat**.
