@@ -1,0 +1,16 @@
+# Saved settings - may contain server, username and password
+tassta_installer_config.json
+tflex_settings.json
+
+# Google's ADB download (re-download with the button in the app)
+platform-tools/
+platform-tools.zip
+
+# Tassta APKs - vendor's software, don't publish
+*.apk
+
+# Python / OS junk
+__pycache__/
+*.pyc
+Thumbs.db
+desktop.ini
