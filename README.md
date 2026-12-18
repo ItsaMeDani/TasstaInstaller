@@ -28,6 +28,8 @@ One click: install the Tassta PTT APK on an i.safe IS440.1 over USB and log it i
 - Allows "display over other apps" (Tassta checks this before it logs in) and, if ticked, turns off battery optimisation.
 - Logs in through Tassta's own service API (`com.tassta.api.configure` + `com.tassta.api.login`). I found this inside APK v5.6.90.2.
 - If the app is still on the login screen after ~25 s, it types into the login fields on screen and taps Sign in.
+- **Popups:** while waiting, if a popup covers Tassta (permission question, app dialog, system message), the tool writes what it says in the log, then taps a safe button (Allow, OK, Got it, Close, Later...) or presses Back. If the popup still won't close after 3 tries, it restarts Tassta and sends the login again (at most 2 restarts).
+- **Screen:** while it runs, the tool keeps the phone's screen on as long as USB is plugged in (Android's "stay awake while charging" setting for USB), and puts the old setting back at the end. Before every on-screen step it wakes and unlocks the phone. The lock screen is never mistaken for a popup, so it never causes a restart. Unlocking only works on phones **without a PIN/pattern** - if a phone has one, unlock it by hand when the log asks.
 - If **Turn on device admins** is ticked, it switches on the two device admin apps that come with Tassta: **TASSTA** and **Samsung device admin** (`dpm set-active-admin`).
 
 ## Device admins (TASSTA + Samsung device admin)

@@ -253,6 +253,7 @@ class App(tk.Tk):
             "battery": self.battery_var.get(),
             "device_admin": self.admin_var.get(),
             "app_settings": {k: v.get() for k, v in self.s.items()},
+            "font_swipes": self.cfg.get("font_swipes"),
         }
         try:
             with open(CONFIG_PATH, "w", encoding="utf-8") as f:
@@ -520,6 +521,8 @@ class App(tk.Tk):
         threading.Thread(target=self.job, args=(install,), daemon=True).start()
 
     def job(self, install):
+        self._old_stayon = None
+        self._lock_tries = 0
         try:
             ok = self.run_steps(install)
             if ok:
@@ -530,6 +533,7 @@ class App(tk.Tk):
             self.log(f"ERROR: {e}")
             self.set_status("Failed - see log.", "#c33")
         finally:
+            self.restore_stay_awake()
             self.busy = False
             self.after(0, lambda: (self.install_btn.config(state="normal"),
                                    self.login_btn.config(state="normal")))
@@ -548,6 +552,7 @@ class App(tk.Tk):
         if state != "device":
             self.log(f"Phone state is '{state}'. If 'unauthorized', accept the USB debugging prompt on the phone.")
             return False
+        self.keep_screen_on()
 
         pkg = "com.tassta.flex"
         if install:
@@ -608,7 +613,8 @@ class App(tk.Tk):
         adb.shell("input keyevent KEYCODE_WAKEUP")
         adb.shell("wm dismiss-keyguard")
         adb.shell(f"monkey -p {pkg} -c android.intent.category.LAUNCHER 1")
-        time.sleep(5)
+        time.sleep(3)
+        self.wait_app_front(pkg, 8)  # clears any popup that opened on first start
 
         # --- drop the settings file before login, so the main screen picks it up ---
         settings_pushed = False
@@ -864,10 +870,25 @@ class App(tk.Tk):
         self.tap(node)
         time.sleep(2)
 
-        # 2. scroll to "Font Size", tap it, pick the option
+        # 2. find "Font Size" (jump straight to the remembered spot first), tap it, pick the option
+        known = self.cfg.get("font_swipes")
+        if isinstance(known, int) and known > 0:
+            for _ in range(known):
+                self.swipe_list(w, h, up=False)
+                time.sleep(0.25)
+            time.sleep(0.4)
+            root = self.timed_dump("after jump")
+            if root is not None and self.find_text(root, "Font Size") is not None:
+                return self.pick_font(root, label, known, "remembered spot")
+            self.log(f"Font Size not at the remembered spot ({known} swipes) - searching from the top.")
+            for _ in range(known + 2):
+                self.swipe_list(w, h, up=True)
+                time.sleep(0.25)
+            time.sleep(0.4)
+
         last_texts, unchanged = None, 0
         for swipes in range(15):
-            root = self.dump_ui()
+            root = self.timed_dump(f"swipe {swipes}")
             if root is None:
                 time.sleep(1)
                 continue
@@ -880,27 +901,57 @@ class App(tk.Tk):
                 self.log("Font Size: Tassta settings are password-protected - set it manually.")
                 adb.shell("input keyevent KEYCODE_BACK")
                 return False
-            item = self.find_text(root, "Font Size")
-            if item is not None:
-                self.tap(item)
-                time.sleep(1.2)
-                root = self.dump_ui()
-                opt = self.find_text(root, label) if root is not None else None
-                if opt is None:
-                    self.log(f"Font Size: option '{label}' not found in the list.")
-                    adb.shell("input keyevent KEYCODE_BACK")
-                    return False
-                self.tap(opt)
-                time.sleep(1)
-                self.log(f"Font Size set to {label} (found after {swipes} swipe(s)).")
-                adb.shell("input keyevent KEYCODE_BACK")
-                return True
-            # long, steady swipe (no fling) so the list does not slide past "Font Size" between screen reads
-            adb.shell(f"input swipe {w // 2} {int(h * 0.80)} {w // 2} {int(h * 0.20)} 250")
+            if self.find_text(root, "Font Size") is not None:
+                return self.pick_font(root, label, swipes, "search")
+            self.swipe_list(w, h, up=False)
             time.sleep(0.5)
         self.log("Font Size: setting not found on the Settings screen.")
         adb.shell("input keyevent KEYCODE_BACK")
         return False
+
+    def swipe_list(self, w, h, up=False):
+        # steady swipe (no fling) from 80% to 20% of the screen
+        y1, y2 = (int(h * 0.20), int(h * 0.80)) if up else (int(h * 0.80), int(h * 0.20))
+        self.adb.shell(f"input swipe {w // 2} {y1} {w // 2} {y2} 250")
+
+    def timed_dump(self, where):
+        t = time.time()
+        root = self.dump_ui()
+        self.log(f"  (screen read {where}: {time.time() - t:.1f}s)")
+        return root
+
+    def pick_font(self, root, label, swipes, how):
+        adb = self.adb
+        self.tap(self.find_text(root, "Font Size"))
+        time.sleep(1.2)
+        root = self.dump_ui()
+        opt = self.find_text(root, label) if root is not None else None
+        if opt is None:
+            self.log(f"Font Size: option '{label}' not found in the list.")
+            adb.shell("input keyevent KEYCODE_BACK")
+            return False
+        self.tap(opt)
+        time.sleep(1)
+        self.log(f"Font Size set to {label} (found after {swipes} swipe(s), {how}).")
+        if self.cfg.get("font_swipes") != swipes:
+            self.remember("font_swipes", swipes)
+        adb.shell("input keyevent KEYCODE_BACK")
+        return True
+
+    def remember(self, key, value):
+        """Save one value into the config file without touching the rest (safe from the worker thread)."""
+        self.cfg[key] = value
+        try:
+            with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except Exception:
+            data = {}
+        data[key] = value
+        try:
+            with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2)
+        except Exception as e:
+            self.log(f"(Could not save {key}: {e})")
 
     def start_service(self, comp, action, extras):
         _, out = self.adb.shell(f"am startservice -n {comp} -a {action} {extras}")
@@ -914,14 +965,160 @@ class App(tk.Tk):
         _, out = self.adb.shell("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'", timeout=20)
         return out
 
-    def wait_logged_in(self, pkg, seconds):
+    def wait_logged_in(self, pkg, seconds, relogin=True):
         end = time.time() + seconds
+        stuck = 0      # popups in a row that would not go away
+        restarts = 0
         while time.time() < end:
             focus = self.focused_activity()
+            if self.screen_off_or_locked(focus):
+                self.handle_lock(focus)
+                continue
+            if self.popup_in_front(focus):
+                if self.clear_popup(pkg, focus):
+                    stuck = 0
+                else:
+                    stuck += 1
+                if stuck >= 3 and restarts < 2:
+                    restarts += 1
+                    stuck = 0
+                    self.log(f"Popup will not close - restarting Tassta (restart {restarts} of 2)...")
+                    self.restart_app(pkg)
+                    if relogin:
+                        out = self.start_service(f"{pkg}/{SERVICE_CLASS}", "com.tassta.api.login", "")
+                        self.log(f"login (after restart): {out.strip() or 'sent'}")
+                    end = max(end, time.time() + 15)  # give the restarted app time
+                time.sleep(1)
+                continue
             if pkg in focus and not any(h in focus for h in LOGIN_ACTIVITY_HINTS):
                 return True
             time.sleep(2)
         self.log("Current screen: " + " | ".join(l.strip() for l in self.focused_activity().splitlines()))
+        return False
+
+    # ---------- screen on / lock screen ----------
+    LOCK_WINDOWS = ("NotificationShade", "Keyguard", "StatusBar", "LockScreen", "AOD", "Dream")
+
+    def keep_screen_on(self):
+        """Stop the screen timing out while USB is plugged in. The old value is put back when the job ends."""
+        _, old = self.adb.shell("settings get global stay_on_while_plugged_in", timeout=15)
+        old = old.strip()
+        self._old_stayon = old if old.isdigit() else "0"
+        if self._old_stayon in ("0", "1", "4", "5"):  # USB bit (2) not set yet
+            self.adb.shell(f"settings put global stay_on_while_plugged_in {int(self._old_stayon) | 2}")
+            self.log("Screen kept on while USB is plugged in (put back at the end).")
+        self.wake_unlock()
+
+    def restore_stay_awake(self):
+        old = getattr(self, "_old_stayon", None)
+        if old is None:
+            return
+        try:
+            self.adb.shell(f"settings put global stay_on_while_plugged_in {old}", timeout=15)
+        except Exception:
+            pass
+        self._old_stayon = None
+
+    def wake_unlock(self):
+        self.adb.shell("input keyevent KEYCODE_WAKEUP")
+        self.adb.shell("wm dismiss-keyguard")
+        time.sleep(0.6)
+
+    def screen_off_or_locked(self, focus):
+        cur, _ = self.focus_parts(focus)
+        if any(k.lower() in cur.lower() for k in self.LOCK_WINDOWS):
+            return True
+        if not self.popup_in_front(focus):
+            return False  # Tassta itself is in front - no need to ask the power service
+        return self.screen_off_or_locked_power()
+
+    def handle_lock(self, focus):
+        """Wake and unlock instead of treating the lock screen as a popup (never restarts the app)."""
+        self.wake_unlock()
+        focus = self.focused_activity()
+        cur, _ = self.focus_parts(focus)
+        if "NotificationShade" in cur and not self.screen_off_or_locked_power():
+            self.adb.shell("input keyevent KEYCODE_BACK")  # pulled-down notification panel: close it
+            time.sleep(0.5)
+            focus = self.focused_activity()
+        if self.screen_off_or_locked(focus):
+            self._lock_tries = getattr(self, "_lock_tries", 0) + 1
+            if self._lock_tries == 3:
+                self.log("Phone stays on the lock screen - it probably has a PIN/pattern. "
+                         "Unlock it on the phone (or remove the screen lock) so the tool can continue.")
+            time.sleep(2)
+        else:
+            self._lock_tries = 0
+
+    def screen_off_or_locked_power(self):
+        _, power = self.adb.shell("dumpsys power | grep -m1 mWakefulness=", timeout=15)
+        return "Asleep" in power or "Dozing" in power
+
+    # ---------- popups ----------
+    POPUP_BUTTONS = ("allow", "ok", "okay", "accept", "agree", "continue", "while using the app",
+                     "allow all the time", "only this time", "got it", "close", "dismiss", "later",
+                     "not now", "skip", "next", "done", "wait")
+
+    @staticmethod
+    def focus_parts(focus):
+        """Return (window with focus, app activity) from the dumpsys lines."""
+        cur = re.search(r"mCurrentFocus=Window\{\S+ \S+ ([^}]*)\}", focus)
+        app = re.search(r"mFocusedApp=.*?(\S+/\S+?)[\s}]", focus)
+        return (cur.group(1).strip() if cur else ""), (app.group(1) if app else "")
+
+    def popup_in_front(self, focus):
+        """True when the focused window is not the app's own screen (a dialog, permission prompt, system popup)."""
+        cur, app = self.focus_parts(focus)
+        if not cur or cur == "null":
+            return False  # nothing focused yet (screen changing) - not a popup
+        if app and app.split("/")[-1].lstrip(".") in cur:
+            return False  # the app's own screen has focus
+        return True  # a dialog, permission prompt or another app's window is on top
+
+    def clear_popup(self, pkg, focus):
+        """Try to close the popup. Returns True if something was tapped/pressed."""
+        cur, _ = self.focus_parts(focus)
+        root = self.dump_ui()
+        texts = []
+        btn = None
+        if root is not None:
+            for n in root.iter("node"):
+                t = (n.get("text") or "").strip()
+                if t:
+                    texts.append(t)
+                if btn is None and n.get("clickable") == "true" and t.lower() in self.POPUP_BUTTONS:
+                    btn = n
+        shown = " | ".join(texts[:8])[:200]
+        self.log(f"Popup on screen [{cur}]: {shown or '(no text)'}")
+        if btn is not None:
+            self.log(f"Popup: tapping '{btn.get('text')}'")
+            self.tap(btn)
+        else:
+            self.log("Popup: no known button - pressing Back")
+            self.adb.shell("input keyevent KEYCODE_BACK")
+        time.sleep(1)
+        return not self.popup_in_front(self.focused_activity())
+
+    def restart_app(self, pkg):
+        self.adb.shell(f"am force-stop {pkg}")
+        time.sleep(1)
+        self.adb.shell(f"monkey -p {pkg} -c android.intent.category.LAUNCHER 1")
+        time.sleep(4)
+
+    def wait_app_front(self, pkg, seconds):
+        """Wait for Tassta to be in front, closing popups on the way."""
+        end = time.time() + seconds
+        while time.time() < end:
+            focus = self.focused_activity()
+            if self.screen_off_or_locked(focus):
+                self.handle_lock(focus)
+                continue
+            if self.popup_in_front(focus):
+                self.clear_popup(pkg, focus)
+                continue
+            if pkg in focus:
+                return True
+            time.sleep(1)
         return False
 
     # ---------- screen automation fallback ----------
@@ -961,6 +1158,7 @@ class App(tk.Tk):
         time.sleep(0.3)
 
     def ui_login(self, pkg, user, pw, server, port):
+        self.wake_unlock()
         for attempt in range(4):
             root = self.dump_ui()
             if root is None:
