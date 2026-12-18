@@ -23,9 +23,8 @@ One click: install the Tassta PTT APK on an i.safe IS440.1 over USB and log it i
 2. Press **INSTALL + LOGIN**. Wait for the green "DONE".
 3. **Login only** = skip the install and just log in again (e.g. a different user).
 
-
-
-
+<br>
+<br>
 # Misc info
 
 ## What it does
