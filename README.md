@@ -18,7 +18,7 @@ One click: install the Tassta PTT APK on an i.safe IS440.1 over USB and log it i
 2. Settings > System > Developer options > turn on **USB debugging**.
 3. Plug in USB. On the phone, tick **Always allow from this computer** and tap **Allow**.
 
-## Every phone after that
+## How to use tool
 1. Plug in, press **Refresh**, choose the APK version, check login details.
 2. Press **INSTALL + LOGIN**. Wait for the green "DONE".
 3. **Login only** = skip the install and just log in again (e.g. a different user).
