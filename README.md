@@ -25,7 +25,8 @@ One click: install the Tassta PTT APK on an i.safe IS440.1 over USB and log it i
 
 
 ===================================================
-#Misc info
+
+# Misc info
 
 ## What it does
 - `adb install -r -g` installs/updates the app and grants all runtime permissions, so the "allow Files to install apps" prompt never shows up.
