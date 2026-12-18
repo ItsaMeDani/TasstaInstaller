@@ -23,6 +23,10 @@ One click: install the Tassta PTT APK on an i.safe IS440.1 over USB and log it i
 2. Press **INSTALL + LOGIN**. Wait for the green "DONE".
 3. **Login only** = skip the install and just log in again (e.g. a different user).
 
+
+===================================================
+#Misc info
+
 ## What it does
 - `adb install -r -g` installs/updates the app and grants all runtime permissions, so the "allow Files to install apps" prompt never shows up.
 - Allows "display over other apps" (Tassta checks this before it logs in) and, if ticked, turns off battery optimisation.
